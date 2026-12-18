@@ -1,0 +1,31 @@
+{
+  "reference_date": "2026-12-16",
+  "datasets": {
+    "training": {
+      "title": "培训台账迁移",
+      "source_files": ["员工名册.csv", "培训记录.csv"],
+      "rules": {
+        "TR-01": {"label": "缺编号", "description": "员工编号为空"},
+        "TR-02": {"label": "名册外", "description": "员工编号不在员工名册中"},
+        "TR-03": {"label": "日期无效", "description": "截止日不是有效的 YYYY-MM-DD 日期"},
+        "TR-04": {"label": "标记无效", "description": "完成标记不是 Y 或 N"},
+        "TR-05": {"label": "重复", "description": "员工、课程、版本相同，日期和标记也相同"},
+        "TR-06": {"label": "冲突", "description": "员工、课程、版本相同，但日期或标记不一致"}
+      }
+    },
+    "visits": {
+      "title": "医药代表拜访数据迁移",
+      "source_files": ["hcp.csv", "rep.csv", "visit.csv"],
+      "rules": {
+        "VR-01": {"label": "必填字段缺失", "description": "关键字段为空"},
+        "VR-02": {"label": "重复 ID", "description": "主键编号重复"},
+        "VR-03": {"label": "外键不存在", "description": "拜访引用了未成功入库的医生或代表"},
+        "VR-04": {"label": "日期错误", "description": "日期为空或格式无法解析"},
+        "VR-05": {"label": "日期超出业务范围", "description": "拜访日期不在 2026 年内"},
+        "VR-06": {"label": "值域错误", "description": "tier、region 或 visit_type 不在允许值内"},
+        "VR-07": {"label": "数值无效", "description": "duration_min 不是整数或不在 5~240 之间"},
+        "VR-08": {"label": "数据库约束失败", "description": "数据库主键、外键或 CHECK 约束拒绝该行"}
+      }
+    }
+  }
+}

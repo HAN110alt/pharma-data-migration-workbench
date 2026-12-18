@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>药企数据迁移实施工作台</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app" v-cloak>
+  <header class="top">
+    <div>
+      <h1>药企数据迁移实施工作台</h1>
+      <p>培训台账 + 医药代表拜访 · 合成数据 · 本地演示</p>
+    </div>
+    <div class="meta" v-if="overview">
+      <span class="pill">统计日 {{ overview.reference_date }}</span>
+      <span class="pill">外键违规 {{ overview.integrity.foreign_key_violations }}</span>
+      <span class="pill">数据为合成数据</span>
+    </div>
+  </header>
+
+  <div class="alert" v-if="error">{{ error }}</div>
+
+  <nav class="tabs">
+    <button :class="{active: activeTab === 'overview'}" @click="switchTab('overview')">总览</button>
+    <button :class="{active: activeTab === 'training-exceptions'}" @click="switchTab('training-exceptions')">培训异常</button>
+    <button :class="{active: activeTab === 'training-records'}" @click="switchTab('training-records')">培训任务</button>
+    <button :class="{active: activeTab === 'visits'}" @click="switchTab('visits')">拜访数据</button>
+    <button :class="{active: activeTab === 'runs'}" @click="switchTab('runs')">运行记录</button>
+  </nav>
+
+  <main>
+    <section v-if="activeTab === 'overview' && overview">
+      <div class="cards">
+        <div class="card muted"><div class="card-value">{{ overview.training.run ? overview.training.run.raw_rows : 0 }}</div><div class="card-label">培训原始记录</div></div>
+        <div class="card good"><div class="card-value">{{ overview.training.run ? overview.training.run.accepted_rows : 0 }}</div><div class="card-label">培训接收</div></div>
+        <div class="card warn"><div class="card-value">{{ overview.training.run ? overview.training.run.rejected_rows : 0 }}</div><div class="card-label">培训隔离</div></div>
+        <div class="card teal"><div class="card-value">{{ completionRate }}</div><div class="card-label">培训完成率</div></div>
+        <div class="card good"><div class="card-value">{{ overview.visits.run ? overview.visits.run.accepted_rows : 0 }}</div><div class="card-label">拜访入库</div></div>
+        <div class="card warn"><div class="card-value">{{ overview.visits.run ? overview.visits.run.rejected_rows : 0 }}</div><div class="card-label">拜访拒绝</div></div>
+        <div class="card muted"><div class="card-value">{{ overview.integrity.foreign_key_violations }}</div><div class="card-label">外键违规</div></div>
+      </div>
+
+      <div class="grid-two">
+        <div class="panel">
+          <h2>培训任务状态</h2>
+          <p class="note">按统计日实时计算；已完成优先于逾期。</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>状态</th><th>数量</th></tr></thead>
+              <tbody>
+                <tr><td>已完成</td><td>{{ overview.training.status.completed }}</td></tr>
+                <tr><td>逾期</td><td>{{ overview.training.status.overdue }}</td></tr>
+                <tr><td>待完成</td><td>{{ overview.training.status.pending }}</td></tr>
+                <tr><td>接收合计</td><td>{{ overview.training.run ? overview.training.run.accepted_rows : 0 }}</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>培训异常分布</h2>
+          <p class="note">规则编号与 config/rules.json 对应。</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>规则</th><th>原因</th><th>条数</th></tr></thead>
+              <tbody>
+                <tr v-for="item in overview.training.rule_counts" :key="item.rule_id">
+                  <td>{{ item.rule_id }}</td><td>{{ item.label }}</td><td>{{ item.count }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>按部门培训任务</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>部门</th><th>已完成</th><th>逾期</th><th>待完成</th><th>合计</th></tr></thead>
+            <tbody>
+              <tr v-for="item in overview.training.departments" :key="item.department">
+                <td>{{ item.department }}</td><td>{{ item.completed }}</td><td>{{ item.overdue }}</td><td>{{ item.pending }}</td><td>{{ item.total }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid-two">
+        <div class="panel">
+          <h2>拜访按月</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>月份</th><th>次数</th></tr></thead>
+              <tbody>
+                <tr v-for="item in overview.visits.by_month" :key="item.month"><td>{{ item.month }}</td><td>{{ item.count }}</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>拜访按医生分级</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>分级</th><th>医生数</th><th>次数</th></tr></thead>
+              <tbody>
+                <tr v-for="item in overview.visits.by_tier" :key="item.tier"><td>{{ item.tier }}</td><td>{{ item.hcp_count }}</td><td>{{ item.count }}</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section v-if="activeTab === 'training-exceptions'">
+      <div class="filters">
+        <select v-model="trainingExceptionFilter.rule_id" @change="loadTrainingExceptions(1)" v-if="rules.training">
+          <option value="">全部规则</option>
+          <option v-for="(meta, id) in rules.training.rules" :key="id" :value="id">{{ id }} {{ meta.label }}</option>
+        </select>
+        <input v-model.trim="trainingExceptionFilter.q" @keyup.enter="loadTrainingExceptions(1)" placeholder="搜索原因、工号或原始内容">
+        <button @click="loadTrainingExceptions(1)">搜索</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>源行</th><th>原工号</th><th>课程</th><th>版本</th><th>截止日</th><th>完成标记</th><th>规则</th><th>原因</th></tr></thead>
+          <tbody>
+            <tr v-for="item in trainingExceptions.items" :key="item.id">
+              <td>{{ item.line_number }}</td>
+              <td>{{ item.raw[0] }}</td>
+              <td>{{ item.raw[1] }}</td>
+              <td>{{ item.raw[2] }}</td>
+              <td>{{ item.raw[3] }}</td>
+              <td>{{ item.raw[4] }}</td>
+              <td>{{ item.rule_id }} {{ item.rule_label }}</td>
+              <td>{{ item.reason }}</td>
+            </tr>
+            <tr v-if="!trainingExceptions.items.length"><td colspan="8" class="empty">没有匹配记录</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="pager" v-if="trainingExceptions.total > pageSize">
+        <button :disabled="trainingExceptions.page <= 1" @click="loadTrainingExceptions(trainingExceptions.page - 1)">上一页</button>
+        <span>第 {{ trainingExceptions.page }} / {{ Math.ceil(trainingExceptions.total / pageSize) }} 页，共 {{ trainingExceptions.total }} 条</span>
+        <button :disabled="trainingExceptions.page * pageSize >= trainingExceptions.total" @click="loadTrainingExceptions(trainingExceptions.page + 1)">下一页</button>
+      </div>
+    </section>
+
+    <section v-if="activeTab === 'training-records'">
+      <div class="filters">
+        <select v-model="trainingRecordFilter.status" @change="loadTrainingRecords(1)">
+          <option value="">全部状态</option>
+          <option value="已完成">已完成</option>
+          <option value="逾期">逾期</option>
+          <option value="待完成">待完成</option>
+        </select>
+        <select v-model="trainingRecordFilter.department" @change="loadTrainingRecords(1)" v-if="overview">
+          <option value="">全部部门</option>
+          <option v-for="item in overview.training.departments" :key="item.department" :value="item.department">{{ item.department }}</option>
+        </select>
+        <input v-model.trim="trainingRecordFilter.q" @keyup.enter="loadTrainingRecords(1)" placeholder="搜索员工编号或课程">
+        <button @click="loadTrainingRecords(1)">搜索</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>员工</th><th>部门</th><th>课程</th><th>版本</th><th>截止日</th><th>完成标记</th><th>状态</th></tr></thead>
+          <tbody>
+            <tr v-for="item in trainingRecords.items" :key="item.record_id">
+              <td>{{ item.employee_id }}</td><td>{{ item.department }}</td><td>{{ item.course }}</td>
+              <td>{{ item.version }}</td><td>{{ item.due_date }}</td><td>{{ item.completed }}</td>
+              <td><span class="badge" :class="statusClass(item.status)">{{ item.status }}</span></td>
+            </tr>
+            <tr v-if="!trainingRecords.items.length"><td colspan="7" class="empty">没有匹配记录</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="pager" v-if="trainingRecords.total > pageSize">
+        <button :disabled="trainingRecords.page <= 1" @click="loadTrainingRecords(trainingRecords.page - 1)">上一页</button>
+        <span>第 {{ trainingRecords.page }} / {{ Math.ceil(trainingRecords.total / pageSize) }} 页，共 {{ trainingRecords.total }} 条</span>
+        <button :disabled="trainingRecords.page * pageSize >= trainingRecords.total" @click="loadTrainingRecords(trainingRecords.page + 1)">下一页</button>
+      </div>
+    </section>
+
+    <section v-if="activeTab === 'visits'">
+      <div class="filters">
+        <select v-model="visitFilter.region" @change="loadVisits(1)">
+          <option value="">全部区域</option>
+          <option value="华东">华东</option><option value="华南">华南</option><option value="华北">华北</option><option value="西南">西南</option>
+        </select>
+        <select v-model="visitFilter.tier" @change="loadVisits(1)">
+          <option value="">全部分级</option>
+          <option value="A">A</option><option value="B">B</option><option value="C">C</option>
+        </select>
+        <select v-model="visitFilter.month" @change="loadVisits(1)" v-if="overview">
+          <option value="">全部月份</option>
+          <option v-for="item in overview.visits.by_month" :key="item.month" :value="item.month">{{ item.month }}</option>
+        </select>
+        <input v-model.trim="visitFilter.q" @keyup.enter="loadVisits(1)" placeholder="搜索拜访编号、医生或代表">
+        <button @click="loadVisits(1)">搜索</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>日期</th><th>代表</th><th>区域</th><th>医生</th><th>医院</th><th>分级</th><th>类型</th><th>时长</th></tr></thead>
+          <tbody>
+            <tr v-for="item in visits.items" :key="item.visit_id">
+              <td>{{ item.visit_date }}</td><td>{{ item.rep_name }}</td><td>{{ item.region }}</td>
+              <td>{{ item.hcp_name }}</td><td>{{ item.hospital }}</td><td>{{ item.tier }}</td>
+              <td>{{ item.visit_type }}</td><td>{{ item.duration_min }}</td>
+            </tr>
+            <tr v-if="!visits.items.length"><td colspan="8" class="empty">没有匹配记录</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="pager" v-if="visits.total > pageSize">
+        <button :disabled="visits.page <= 1" @click="loadVisits(visits.page - 1)">上一页</button>
+        <span>第 {{ visits.page }} / {{ Math.ceil(visits.total / pageSize) }} 页，共 {{ visits.total }} 条</span>
+        <button :disabled="visits.page * pageSize >= visits.total" @click="loadVisits(visits.page + 1)">下一页</button>
+      </div>
+    </section>
+
+    <section v-if="activeTab === 'runs'">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>运行 ID</th><th>数据集</th><th>开始时间</th><th>原始</th><th>接收</th><th>拒绝</th><th>耗时(ms)</th><th>统计日</th><th>源文件</th></tr></thead>
+          <tbody>
+            <tr v-for="item in runs" :key="item.run_id">
+              <td>{{ item.run_id }}</td><td>{{ item.dataset }}</td><td>{{ item.started_at }}</td>
+              <td>{{ item.raw_rows }}</td><td>{{ item.accepted_rows }}</td><td>{{ item.rejected_rows }}</td>
+              <td>{{ item.duration_ms }}</td><td>{{ item.reference_date || '' }}</td><td>{{ item.source_files.join(' + ') }}</td>
+            </tr>
+            <tr v-if="!runs.length"><td colspan="9" class="empty">还没有运行记录</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>本地演示 · 仅绑定本机 · 数据为合成数据</span>
+    <span>完整交付物：deliverables/实施总览.xlsx</span>
+  </footer>
+</div>
+<script src="/vendor/vue.global.prod.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
